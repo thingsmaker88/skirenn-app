@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { makeRandomTestParticipants } from "./Testdata";
 
 const INTERVAL = 60;
 const CHILD_LIMIT_DEFAULT = 13;
 const MAX_ACTIVE_DEFAULT = 8;
-const STORAGE_KEY = "paskeskirenn_local_v6";
+const STORAGE_KEY = "paskeskirenn_local_v8";
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -89,6 +89,25 @@ function calcTimes(p) {
     idealDiffSec,
     finished: p.finishOffsetMs != null,
   };
+}
+
+function getNextAvailableStartNr(participants) {
+  const used = new Set(
+    participants
+      .map((p) => Number(p.startNr))
+      .filter((n) => Number.isFinite(n) && n > 0)
+  );
+
+  let nr = 1;
+  while (used.has(nr)) nr += 1;
+  return nr;
+}
+
+function getInitialMode(savedMode) {
+  if (savedMode === "fixed") return "fixed-manual";
+  if (savedMode === "manual") return "manual";
+  if (savedMode === "fixed-auto") return "fixed-auto";
+  return "fixed-manual";
 }
 
 const pageStyle = {
@@ -209,6 +228,15 @@ const pillStyle = (kind) => ({
   border: "1px solid #666",
 });
 
+const mutedCardStyle = {
+  border: "1px dashed #666",
+  borderRadius: 12,
+  padding: 12,
+  background: "#262626",
+  color: "#d9d9d9",
+  fontStyle: "italic",
+};
+
 export default function App() {
   const saved = loadState();
 
@@ -218,13 +246,15 @@ export default function App() {
   const [t0, setT0] = useState(saved?.t0 ?? null);
   const [tFinish, setTFinish] = useState(saved?.tFinish ?? null);
   const [nextSlotIndex, setNextSlotIndex] = useState(saved?.nextSlotIndex ?? 0);
-  const [mode, setMode] = useState(saved?.mode ?? "fixed");
+  const [mode, setMode] = useState(() => getInitialMode(saved?.mode));
   const [history, setHistory] = useState(saved?.history ?? []);
   const [maxActive, setMaxActive] = useState(saved?.maxActive ?? MAX_ACTIVE_DEFAULT);
   const [allowOverride, setAllowOverride] = useState(saved?.allowOverride ?? false);
   const [view, setView] = useState(saved?.view ?? "registration");
 
-  const [newNr, setNewNr] = useState("");
+  const [newNr, setNewNr] = useState(() =>
+    String(getNextAvailableStartNr(saved?.participants ?? []))
+  );
   const [newName, setNewName] = useState("");
   const [newAge, setNewAge] = useState("");
 
@@ -236,6 +266,9 @@ export default function App() {
   const [actionLock, setActionLock] = useState(false);
 
   const [now, setNow] = useState(Date.now());
+
+  const startNrRef = useRef(null);
+  const nameRef = useRef(null);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 300);
@@ -271,6 +304,14 @@ export default function App() {
     allowOverride,
     view,
   ]);
+
+  useEffect(() => {
+    if (view === "registration") {
+      window.setTimeout(() => {
+        startNrRef.current?.focus();
+      }, 50);
+    }
+  }, [view]);
 
   function withActionLock(fn) {
     if (actionLock) return;
@@ -317,6 +358,22 @@ export default function App() {
     return participants.find((p) => p.startOffsetMs == null) || null;
   }, [participants]);
 
+  function getSlotNumber(p) {
+    if (p.startOffsetMs == null) return null;
+    return Math.round(p.startOffsetMs / (INTERVAL * 1000)) + 1;
+  }
+
+  function formatStartLabel(p) {
+    if (p.startOffsetMs == null) return "-";
+
+    if (mode === "manual") {
+      return `S ${fmtMs(p.startOffsetMs)}`;
+    }
+
+    const slot = getSlotNumber(p);
+    return `S${slot} ${fmtMs(p.startOffsetMs)}`;
+  }
+
   function addParticipant() {
     const nr = Number(newNr);
     const name = newName.trim();
@@ -355,9 +412,13 @@ export default function App() {
     ].sort((a, b) => a.startNr - b.startNr);
 
     setParticipants(updated);
-    setNewNr("");
+    setNewNr(String(getNextAvailableStartNr(updated)));
     setNewName("");
     setNewAge("");
+
+    window.setTimeout(() => {
+      startNrRef.current?.focus();
+    }, 0);
   }
 
   function removeParticipant(startNr) {
@@ -365,7 +426,10 @@ export default function App() {
       alert("Du kan ikke slette deltakere etter start.");
       return;
     }
-    setParticipants((old) => old.filter((p) => p.startNr !== startNr));
+
+    const updated = participants.filter((p) => p.startNr !== startNr);
+    setParticipants(updated);
+    setNewNr(String(getNextAvailableStartNr(updated)));
   }
 
   function startRace() {
@@ -380,6 +444,7 @@ export default function App() {
     setNextSlotIndex(0);
     setHistory([]);
     setView("secretariat");
+    setShowFinished(false);
   }
 
   function startNext() {
@@ -429,6 +494,44 @@ export default function App() {
 
     setNextSlotIndex((s) => s + 1);
   }
+
+  useEffect(() => {
+    if (mode !== "fixed-auto") return;
+    if (!raceStarted) return;
+    if (t0 == null) return;
+    if (!nextToStart) return;
+    if (!allowOverride && activeCount >= maxActive) return;
+
+    const nextOffsetMs = nextSlotIndex * INTERVAL * 1000;
+    if (raceOffsetMs < nextOffsetMs) return;
+
+    setParticipants((old) =>
+      old.map((p) =>
+        p.startNr === nextToStart.startNr ? { ...p, startOffsetMs: nextOffsetMs } : p
+      )
+    );
+
+    setHistory((h) => [
+      ...h,
+      {
+        type: "start",
+        startNr: nextToStart.startNr,
+        prevSlotIndex: nextSlotIndex,
+      },
+    ]);
+
+    setNextSlotIndex((s) => s + 1);
+  }, [
+    mode,
+    raceStarted,
+    t0,
+    nextToStart,
+    nextSlotIndex,
+    raceOffsetMs,
+    allowOverride,
+    activeCount,
+    maxActive,
+  ]);
 
   function skipSlot() {
     if (!raceStarted || !nextToStart) return;
@@ -621,13 +724,17 @@ export default function App() {
     setTFinish(null);
     setNextSlotIndex(0);
     setHistory([]);
-    setMode("fixed");
+    setMode("fixed-manual");
     setAllowOverride(false);
     setView("registration");
     setShowFinished(false);
     setManualStartNr("");
     setManualTime("");
     setManualType("lap1");
+    setNewNr(String(getNextAvailableStartNr(participants)));
+    window.setTimeout(() => {
+      startNrRef.current?.focus();
+    }, 0);
   }
 
   function resetAll() {
@@ -641,18 +748,21 @@ export default function App() {
     setTFinish(null);
     setNextSlotIndex(0);
     setHistory([]);
-    setMode("fixed");
+    setMode("fixed-manual");
     setMaxActive(MAX_ACTIVE_DEFAULT);
     setAllowOverride(false);
     setChildLimit(CHILD_LIMIT_DEFAULT);
     setView("registration");
-    setNewNr("");
+    setNewNr("1");
     setNewName("");
     setNewAge("");
     setShowFinished(false);
     setManualStartNr("");
     setManualTime("");
     setManualType("lap1");
+    window.setTimeout(() => {
+      startNrRef.current?.focus();
+    }, 0);
   }
 
   function loadTestdataReady() {
@@ -671,6 +781,7 @@ export default function App() {
     setHistory([]);
     setView("registration");
     setShowFinished(false);
+    setNewNr(String(getNextAvailableStartNr(rows)));
   }
 
   function loadTestdataFinished() {
@@ -700,6 +811,7 @@ export default function App() {
     setNextSlotIndex(rows.length);
     setHistory([]);
     setView("results");
+    setNewNr(String(getNextAvailableStartNr(rows)));
   }
 
   const kidsResults = useMemo(() => {
@@ -786,12 +898,14 @@ export default function App() {
 
           <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
             <input
+              ref={startNrRef}
               placeholder="Startnr"
               value={newNr}
               onChange={(e) => setNewNr(e.target.value)}
               style={{ padding: 12, fontSize: 16 }}
             />
             <input
+              ref={nameRef}
               placeholder="Navn"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
@@ -812,12 +926,6 @@ export default function App() {
             <button onClick={startRace} style={bigGreenButtonStyle}>
               Start renn
             </button>
-            <button onClick={loadTestdataReady} style={smallButtonStyle}>
-              Testdata klar til start
-            </button>
-            <button onClick={loadTestdataFinished} style={smallButtonStyle}>
-              Testdata ferdige resultater
-            </button>
             <button onClick={resetRaceOnly} style={smallButtonStyle}>
               Nullstill løp
             </button>
@@ -826,7 +934,7 @@ export default function App() {
             </button>
           </div>
 
-          <div style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: 16 }}>
             <label>
               Barn under{" "}
               <input
@@ -849,7 +957,7 @@ export default function App() {
           {participants.length === 0 ? (
             <p>Ingen deltakere ennå.</p>
           ) : (
-            <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "grid", gap: 8, marginBottom: 18 }}>
               {participants
                 .slice()
                 .sort((a, b) => a.startNr - b.startNr)
@@ -877,7 +985,7 @@ export default function App() {
                             {p.age != null ? `${p.age} år` : "Alder ikke fylt inn"}
                           </div>
                           <div style={{ fontSize: 13, marginTop: 6, opacity: 0.9 }}>
-                            Start: {p.startOffsetMs != null ? fmtMs(p.startOffsetMs) : "-"} | R1: {fmtMs(t.r1)} | R2: {fmtMs(t.r2)} | Diff:{" "}
+                            Start: {p.startOffsetMs != null ? fmtMs(p.startOffsetMs) : "-"} | Diff:{" "}
                             {t.idealDiffSec != null ? `${t.idealDiffSec}s` : "-"}
                           </div>
                         </div>
@@ -896,6 +1004,23 @@ export default function App() {
                 })}
             </div>
           )}
+
+          <div style={mutedCardStyle}>
+            <div style={{ marginBottom: 8, fontWeight: 700 }}>
+              Test av appen
+            </div>
+            <div style={{ marginBottom: 10 }}>
+              Disse knappene er kun for testing og demo.
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              <button onClick={loadTestdataReady} style={smallButtonStyle}>
+                Testdata klar til start
+              </button>
+              <button onClick={loadTestdataFinished} style={smallButtonStyle}>
+                Testdata ferdige resultater
+              </button>
+            </div>
+          </div>
         </>
       )}
 
@@ -916,26 +1041,21 @@ export default function App() {
             </div>
 
             <div style={{ marginBottom: 8 }}>
-              <strong>Aktive:</strong> {activeCount} / {maxActive}
+              <strong>Neste startslot:</strong>{" "}
+              {mode === "manual"
+                ? "Manuell"
+                : `S${nextSlotIndex + 1} (${fmtMs(nextSlotIndex * INTERVAL * 1000)})`}
             </div>
 
             <div style={{ marginBottom: 8 }}>
-              <strong>Slot:</strong> #{nextSlotIndex} ({fmtMs(nextSlotIndex * INTERVAL * 1000)})
+              <strong>Aktive:</strong> {activeCount} / {maxActive}
             </div>
 
             <div style={{ display: "grid", gap: 8 }}>
               <button
                 onClick={() => withActionLock(startNext)}
                 disabled={actionLock || !nextToStart || (!allowOverride && activeCount >= maxActive)}
-                style={{
-                  padding: "14px 16px",
-                  fontSize: 20,
-                  fontWeight: 700,
-                  borderRadius: 10,
-                  border: "1px solid #2f6",
-                  background: "#1f5f2a",
-                  color: "#fff",
-                }}
+                style={bigGreenButtonStyle}
               >
                 START NESTE
               </button>
@@ -943,7 +1063,7 @@ export default function App() {
               <button
                 onClick={() => withActionLock(skipSlot)}
                 style={bigButtonStyle}
-                disabled={actionLock || !nextToStart}
+                disabled={actionLock || !nextToStart || mode === "manual"}
               >
                 Hopp over 1 min
               </button>
@@ -960,22 +1080,31 @@ export default function App() {
 
           <div style={{ ...cardStyle, marginBottom: 12 }}>
             <div style={{ marginBottom: 8 }}>
-              <label style={{ marginRight: 12 }}>
+              <label style={{ display: "block", marginBottom: 6 }}>
                 <input
                   type="radio"
-                  checked={mode === "fixed"}
-                  onChange={() => setMode("fixed")}
+                  checked={mode === "fixed-manual"}
+                  onChange={() => setMode("fixed-manual")}
                 />{" "}
-                Fast 1 min
+                Fast 1 min manuelt
               </label>
 
-              <label>
+              <label style={{ display: "block", marginBottom: 6 }}>
+                <input
+                  type="radio"
+                  checked={mode === "fixed-auto"}
+                  onChange={() => setMode("fixed-auto")}
+                />{" "}
+                Fast 1 min auto
+              </label>
+
+              <label style={{ display: "block" }}>
                 <input
                   type="radio"
                   checked={mode === "manual"}
                   onChange={() => setMode("manual")}
                 />{" "}
-                Manuell
+                Manuell start
               </label>
             </div>
 
@@ -1047,100 +1176,95 @@ export default function App() {
                   }
                   return a.startNr - b.startNr;
                 })
-                .map((p) => {
-                  const t = calcTimes(p);
-
-                  return (
+                .map((p) => (
+                  <div
+                    key={p.startNr}
+                    style={{
+                      border: "1px solid #555",
+                      borderRadius: 8,
+                      padding: 8,
+                      background: "#2b2b2b",
+                      color: "#f5f5f5",
+                    }}
+                  >
                     <div
-                      key={p.startNr}
                       style={{
-                        border: "1px solid #555",
-                        borderRadius: 8,
-                        padding: 8,
-                        background: "#2b2b2b",
-                        color: "#f5f5f5",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        marginBottom: 6,
                       }}
                     >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 8,
-                          marginBottom: 6,
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div
-                            style={{
-                              fontSize: 15,
-                              fontWeight: 700,
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            #{p.startNr} {p.name}
-                          </div>
-
-                          <div style={{ fontSize: 12, opacity: 0.85 }}>
-                            S {fmtMs(p.startOffsetMs)} | R1 {fmtMs(t.r1)} | R2 {fmtMs(t.r2)} | D{" "}
-                            {t.idealDiffSec != null ? `${t.idealDiffSec}s` : "-"}
-                          </div>
-                        </div>
-
+                      <div style={{ minWidth: 0 }}>
                         <div
                           style={{
-                            display: "grid",
-                            gridTemplateColumns: "1fr 1fr",
-                            gap: 6,
-                            flexShrink: 0,
+                            fontSize: 15,
+                            fontWeight: 700,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
                           }}
                         >
-                          <button
-                            onClick={() => withActionLock(() => recordLap1(p.startNr))}
-                            disabled={actionLock || p.lap1OffsetMs != null}
-                            style={
-                              p.lap1OffsetMs == null
-                                ? compactGoalButtonStyle
-                                : compactActionButtonStyle
-                            }
-                          >
-                            R1
-                          </button>
+                          #{p.startNr} {p.name}
+                        </div>
 
-                          <button
-                            onClick={() => withActionLock(() => recordFinish(p.startNr))}
-                            disabled={actionLock || p.lap1OffsetMs == null || p.finishOffsetMs != null}
-                            style={
-                              p.lap1OffsetMs != null && p.finishOffsetMs == null
-                                ? compactGoalButtonStyle
-                                : compactActionButtonStyle
-                            }
-                          >
-                            Mål
-                          </button>
+                        <div style={{ fontSize: 12, opacity: 0.9 }}>
+                          {formatStartLabel(p)} | R1 {fmtMs(p.lap1OffsetMs)} | Mål {fmtMs(p.finishOffsetMs)}
                         </div>
                       </div>
 
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          gap: 6,
+                          flexShrink: 0,
+                        }}
+                      >
                         <button
-                          onClick={() => setLap1Manual(p.startNr)}
-                          style={compactManualButtonStyle}
+                          onClick={() => withActionLock(() => recordLap1(p.startNr))}
+                          disabled={actionLock || p.lap1OffsetMs != null}
+                          style={
+                            p.lap1OffsetMs == null
+                              ? compactGoalButtonStyle
+                              : compactActionButtonStyle
+                          }
                         >
-                          R1 manuelt
+                          R1
                         </button>
 
                         <button
-                          onClick={() => setFinishManual(p.startNr)}
-                          style={compactManualButtonStyle}
+                          onClick={() => withActionLock(() => recordFinish(p.startNr))}
+                          disabled={actionLock || p.lap1OffsetMs == null || p.finishOffsetMs != null}
+                          style={
+                            p.lap1OffsetMs != null && p.finishOffsetMs == null
+                              ? compactGoalButtonStyle
+                              : compactActionButtonStyle
+                          }
                         >
-                          Mål manuelt
+                          Mål
                         </button>
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        onClick={() => setLap1Manual(p.startNr)}
+                        style={compactManualButtonStyle}
+                      >
+                        R1 manuelt
+                      </button>
+
+                      <button
+                        onClick={() => setFinishManual(p.startNr)}
+                        style={compactManualButtonStyle}
+                      >
+                        Mål manuelt
+                      </button>
+                    </div>
+                  </div>
+                ))}
             </div>
           )}
 
