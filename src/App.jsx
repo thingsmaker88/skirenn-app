@@ -4,7 +4,7 @@ import { makeRandomTestParticipants } from "./Testdata";
 const INTERVAL = 60;
 const CHILD_LIMIT_DEFAULT = 13;
 const MAX_ACTIVE_DEFAULT = 8;
-const STORAGE_KEY = "paskeskirenn_local_v9";
+const STORAGE_KEY = "paskeskirenn_local_v12";
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -103,17 +103,6 @@ function getNextAvailableStartNr(participants) {
   return nr;
 }
 
-function getInitialMode(savedMode) {
-  if (savedMode === "manual") return "manual";
-  return "fixed-auto";
-}
-
-function getNextWholeMinuteOffset(currentOffsetMs) {
-  const minuteMs = INTERVAL * 1000;
-  if (currentOffsetMs <= 0) return minuteMs;
-  return Math.ceil(currentOffsetMs / minuteMs) * minuteMs;
-}
-
 const colors = {
   pageBg: "#111827",
   cardBg: "#1f2937",
@@ -171,17 +160,6 @@ const labelStyle = {
 };
 
 const inputStyle = {
-  width: "100%",
-  padding: 12,
-  fontSize: 16,
-  borderRadius: 10,
-  border: `1px solid ${colors.inputBorder}`,
-  background: colors.inputBg,
-  color: colors.text,
-  boxSizing: "border-box",
-};
-
-const selectStyle = {
   width: "100%",
   padding: 12,
   fontSize: 16,
@@ -302,7 +280,6 @@ export default function App() {
   const [t0, setT0] = useState(saved?.t0 ?? null);
   const [tFinish, setTFinish] = useState(saved?.tFinish ?? null);
   const [nextSlotIndex, setNextSlotIndex] = useState(saved?.nextSlotIndex ?? 0);
-  const [mode, setMode] = useState(() => getInitialMode(saved?.mode));
   const [history, setHistory] = useState(saved?.history ?? []);
   const [maxActive, setMaxActive] = useState(saved?.maxActive ?? MAX_ACTIVE_DEFAULT);
   const [allowOverride, setAllowOverride] = useState(saved?.allowOverride ?? false);
@@ -313,10 +290,6 @@ export default function App() {
   );
   const [newName, setNewName] = useState("");
   const [newAge, setNewAge] = useState("");
-
-  const [manualStartNr, setManualStartNr] = useState("");
-  const [manualType, setManualType] = useState("lap1");
-  const [manualTime, setManualTime] = useState("");
 
   const [showFinished, setShowFinished] = useState(false);
   const [actionLock, setActionLock] = useState(false);
@@ -338,7 +311,6 @@ export default function App() {
       t0,
       tFinish,
       nextSlotIndex,
-      mode,
       history,
       maxActive,
       allowOverride,
@@ -353,7 +325,6 @@ export default function App() {
     t0,
     tFinish,
     nextSlotIndex,
-    mode,
     history,
     maxActive,
     allowOverride,
@@ -413,28 +384,29 @@ export default function App() {
     return participants.find((p) => p.startOffsetMs == null) || null;
   }, [participants]);
 
+  const startedCount = useMemo(() => {
+    return participants.filter((p) => p.startOffsetMs != null).length;
+  }, [participants]);
+
   const nextAutoSlotOffsetMs = useMemo(() => {
-    if (mode !== "fixed-auto") return null;
-    if (t0 == null) return nextSlotIndex * INTERVAL * 1000;
-    const base = getNextWholeMinuteOffset(raceOffsetMs);
-    const skipped = nextSlotIndex * INTERVAL * 1000;
-    return Math.max(base, skipped);
-  }, [mode, t0, raceOffsetMs, nextSlotIndex]);
+    if (startedCount === 0) return 0;
+    return nextSlotIndex * INTERVAL * 1000;
+  }, [startedCount, nextSlotIndex]);
 
   function getSlotNumber(p) {
     if (p.startOffsetMs == null) return null;
-    return Math.round(p.startOffsetMs / (INTERVAL * 1000)) + 1;
+    return Math.round(p.startOffsetMs / (INTERVAL * 1000));
   }
 
   function formatStartLabel(p) {
     if (p.startOffsetMs == null) return "-";
 
-    if (mode === "manual") {
-      return `S ${fmtMs(p.startOffsetMs)}`;
+    if (p.startOffsetMs % (INTERVAL * 1000) === 0) {
+      const slot = getSlotNumber(p);
+      return `S${slot} ${fmtMs(p.startOffsetMs)}`;
     }
 
-    const slot = getSlotNumber(p);
-    return `S${slot} ${fmtMs(p.startOffsetMs)}`;
+    return `Start ${fmtMs(p.startOffsetMs)}`;
   }
 
   function addParticipant() {
@@ -495,24 +467,45 @@ export default function App() {
     setNewNr(String(getNextAvailableStartNr(updated)));
   }
 
-  function startRace() {
+  function startRaceWithFirstRunner() {
     if (participants.length === 0) {
       alert("Ingen deltakere registrert.");
       return;
     }
 
+    const firstRunner = participants.find((p) => p.startOffsetMs == null);
+    if (!firstRunner) {
+      alert("Ingen flere deltakere.");
+      return;
+    }
+
+    const nowMs = Date.now();
+
     setRaceStarted(true);
-    setT0(null);
+    setT0(nowMs);
     setTFinish(null);
-    setNextSlotIndex(0);
-    setHistory([]);
     setView("secretariat");
     setShowFinished(false);
+    setNextSlotIndex(1);
+
+    setParticipants((old) =>
+      old.map((p) =>
+        p.startNr === firstRunner.startNr ? { ...p, startOffsetMs: 0 } : p
+      )
+    );
+
+    setHistory([
+      {
+        type: "start",
+        startNr: firstRunner.startNr,
+        prevSlotIndex: 0,
+      },
+    ]);
   }
 
   function startNext() {
-    if (!raceStarted) {
-      alert("Start rennet først.");
+    if (!raceStarted || startedCount === 0) {
+      startRaceWithFirstRunner();
       return;
     }
 
@@ -527,23 +520,8 @@ export default function App() {
     }
 
     const nowMs = Date.now();
-
-    let actualT0 = t0;
-    if (actualT0 == null) {
-      actualT0 = nowMs;
-      setT0(actualT0);
-      setTFinish(null);
-    }
-
-    let startOffsetMs;
-    if (mode === "manual") {
-      startOffsetMs = Math.round((nowMs - actualT0) / 1000) * 1000;
-    } else {
-      const currentOffsetMs = Math.max(0, nowMs - actualT0);
-      const baseAutoSlot = getNextWholeMinuteOffset(currentOffsetMs);
-      const skippedAutoSlots = nextSlotIndex * INTERVAL * 1000;
-      startOffsetMs = Math.max(baseAutoSlot, skippedAutoSlots);
-    }
+    const actualT0 = t0 ?? nowMs;
+    const startOffsetMs = Math.round((nowMs - actualT0) / 1000) * 1000;
 
     setParticipants((old) =>
       old.map((p) =>
@@ -559,69 +537,44 @@ export default function App() {
         prevSlotIndex: nextSlotIndex,
       },
     ]);
-
-    if (mode === "fixed-auto") {
-      setNextSlotIndex((s) => s + 1);
-    }
   }
 
-  useEffect(() => {
-    if (mode !== "fixed-auto") return;
-    if (!raceStarted) return;
-    if (t0 == null) return;
-    if (!nextToStart) return;
-    if (!allowOverride && activeCount >= maxActive) return;
-    if (nextAutoSlotOffsetMs == null) return;
-    if (raceOffsetMs < nextAutoSlotOffsetMs) return;
-
-    setParticipants((old) =>
-      old.map((p) =>
-        p.startNr === nextToStart.startNr
-          ? { ...p, startOffsetMs: nextAutoSlotOffsetMs }
-          : p
-      )
-    );
-
-    setHistory((h) => [
-      ...h,
-      {
-        type: "start",
-        startNr: nextToStart.startNr,
-        prevSlotIndex: nextSlotIndex,
-      },
-    ]);
-
-    setNextSlotIndex((s) => s + 1);
-  }, [
-    mode,
-    raceStarted,
-    t0,
-    nextToStart,
-    nextSlotIndex,
-    nextAutoSlotOffsetMs,
-    raceOffsetMs,
-    allowOverride,
-    activeCount,
-    maxActive,
-  ]);
-
   function skipSlot() {
-    if (!raceStarted || !nextToStart) return;
-    if (mode !== "fixed-auto") return;
+    if (!nextToStart) return;
+    if (startedCount >= 1) return;
+
     setHistory((h) => [...h, { type: "skip", prevSlotIndex: nextSlotIndex }]);
     setNextSlotIndex((s) => s + 1);
+  }
+
+  function updateParticipantTime(startNr, field, value) {
+    setParticipants((old) => {
+      const updated = old.map((p) =>
+        p.startNr === startNr ? { ...p, [field]: value } : p
+      );
+
+      const allFinished =
+        updated.length > 0 &&
+        updated.every(
+          (p) => p.startOffsetMs != null && p.finishOffsetMs != null
+        );
+
+      if (allFinished && t0 != null) {
+        const maxFinish = Math.max(...updated.map((p) => p.finishOffsetMs ?? 0));
+        setTFinish(t0 + maxFinish);
+      } else if (!allFinished) {
+        setTFinish(null);
+      }
+
+      return updated;
+    });
   }
 
   function recordLap1(startNr) {
     if (!raceStarted || t0 == null) return;
 
     const ms = Math.round((Date.now() - t0) / 1000) * 1000;
-
-    setParticipants((old) =>
-      old.map((p) =>
-        p.startNr === startNr ? { ...p, lap1OffsetMs: ms } : p
-      )
-    );
+    updateParticipantTime(startNr, "lap1OffsetMs", ms);
     setHistory((h) => [...h, { type: "lap1", startNr }]);
   }
 
@@ -631,54 +584,21 @@ export default function App() {
     const nowMs = Date.now();
     const ms = Math.round((nowMs - t0) / 1000) * 1000;
 
-    setParticipants((old) => {
-      const updated = old.map((p) =>
-        p.startNr === startNr ? { ...p, finishOffsetMs: ms } : p
+    updateParticipantTime(startNr, "finishOffsetMs", ms);
+
+    const updated = participants.map((p) =>
+      p.startNr === startNr ? { ...p, finishOffsetMs: ms } : p
+    );
+    const allFinished =
+      updated.length > 0 &&
+      updated.every(
+        (p) => p.startOffsetMs != null && p.finishOffsetMs != null
       );
-
-      const allFinished =
-        updated.length > 0 &&
-        updated.every(
-          (p) => p.startOffsetMs != null && p.finishOffsetMs != null
-        );
-
-      if (allFinished) {
-        setTFinish(nowMs);
-      }
-
-      return updated;
-    });
+    if (allFinished) {
+      setTFinish(nowMs);
+    }
 
     setHistory((h) => [...h, { type: "finish", startNr }]);
-  }
-
-  function setManualTimeForParticipant(startNr, type, offset) {
-    setParticipants((old) => {
-      const updated = old.map((p) => {
-        if (p.startNr !== startNr) return p;
-        if (type === "lap1") return { ...p, lap1OffsetMs: offset };
-        return { ...p, finishOffsetMs: offset };
-      });
-
-      if (type === "finish" && t0 != null) {
-        const allFinished =
-          updated.length > 0 &&
-          updated.every(
-            (p) => p.startOffsetMs != null && p.finishOffsetMs != null
-          );
-
-        if (allFinished) {
-          setTFinish(t0 + offset);
-        }
-      }
-
-      return updated;
-    });
-
-    setHistory((h) => [
-      ...h,
-      { type: type === "lap1" ? "lap1_manual" : "finish_manual", startNr },
-    ]);
   }
 
   function confirmAndSetManualTime(startNr, type, offset) {
@@ -688,13 +608,36 @@ export default function App() {
       return;
     }
 
-    const label = type === "lap1" ? "R1" : "Mål";
+    const label =
+      type === "start"
+        ? "Start"
+        : type === "lap1"
+        ? "R1"
+        : "Mål";
+
     const ok = window.confirm(
       `Registrer ${label} manuelt?\n\nDeltaker: #${runner.startNr} ${runner.name}\nTid: ${fmtMs(offset)}`
     );
     if (!ok) return;
 
-    setManualTimeForParticipant(startNr, type, offset);
+    if (type === "start") {
+      updateParticipantTime(startNr, "startOffsetMs", offset);
+      return;
+    }
+    if (type === "lap1") {
+      updateParticipantTime(startNr, "lap1OffsetMs", offset);
+      setHistory((h) => [...h, { type: "lap1_manual", startNr }]);
+      return;
+    }
+    updateParticipantTime(startNr, "finishOffsetMs", offset);
+    setHistory((h) => [...h, { type: "finish_manual", startNr }]);
+  }
+
+  function setStartManual(startNr) {
+    const input = prompt("Sett start manuelt (sek / mm:ss / h:mm:ss)");
+    const offset = parseTimeInput(input);
+    if (offset == null) return;
+    confirmAndSetManualTime(startNr, "start", offset);
   }
 
   function setLap1Manual(startNr) {
@@ -709,25 +652,6 @@ export default function App() {
     const offset = parseTimeInput(input);
     if (offset == null) return;
     confirmAndSetManualTime(startNr, "finish", offset);
-  }
-
-  function submitManualEntry() {
-    const startNr = Number(manualStartNr);
-    const offset = parseTimeInput(manualTime);
-
-    if (!Number.isFinite(startNr) || startNr <= 0) {
-      alert("Skriv inn gyldig startnummer.");
-      return;
-    }
-
-    if (offset == null) {
-      alert("Skriv inn gyldig tid.");
-      return;
-    }
-
-    confirmAndSetManualTime(startNr, manualType, offset);
-    setManualStartNr("");
-    setManualTime("");
   }
 
   function undoLast() {
@@ -796,13 +720,9 @@ export default function App() {
     setTFinish(null);
     setNextSlotIndex(0);
     setHistory([]);
-    setMode("fixed-auto");
     setAllowOverride(false);
     setView("registration");
     setShowFinished(false);
-    setManualStartNr("");
-    setManualTime("");
-    setManualType("lap1");
     setNewNr(String(getNextAvailableStartNr(participants)));
     window.setTimeout(() => {
       startNrRef.current?.focus();
@@ -820,7 +740,6 @@ export default function App() {
     setTFinish(null);
     setNextSlotIndex(0);
     setHistory([]);
-    setMode("fixed-auto");
     setMaxActive(MAX_ACTIVE_DEFAULT);
     setAllowOverride(false);
     setChildLimit(CHILD_LIMIT_DEFAULT);
@@ -829,9 +748,6 @@ export default function App() {
     setNewName("");
     setNewAge("");
     setShowFinished(false);
-    setManualStartNr("");
-    setManualTime("");
-    setManualType("lap1");
     window.setTimeout(() => {
       startNrRef.current?.focus();
     }, 0);
@@ -1009,15 +925,15 @@ export default function App() {
               />
             </div>
 
-            <button onClick={addParticipant} style={bigButtonStyle}>
-              Legg til deltaker
+            <button
+              onClick={() => setView("secretariat")}
+              style={bigGreenButtonStyle}
+            >
+              Gå til sekretariat
             </button>
           </div>
 
           <div style={{ display: "grid", gap: 8, marginBottom: 16 }}>
-            <button onClick={startRace} style={bigGreenButtonStyle}>
-              Start renn
-            </button>
             <button onClick={resetRaceOnly} style={smallButtonStyle}>
               Nullstill løp
             </button>
@@ -1130,12 +1046,7 @@ export default function App() {
             </div>
 
             <div style={{ marginBottom: 8 }}>
-              <strong>Neste start:</strong>{" "}
-              {mode === "manual"
-                ? "Manuell"
-                : t0 == null
-                ? `S1 (${fmtMs(INTERVAL * 1000)})`
-                : `${fmtMs(nextAutoSlotOffsetMs)}`}
+              <strong>Neste start:</strong> {fmtMs(nextAutoSlotOffsetMs)}
             </div>
 
             <div style={{ marginBottom: 8 }}>
@@ -1148,13 +1059,13 @@ export default function App() {
                 disabled={actionLock || !nextToStart || (!allowOverride && activeCount >= maxActive)}
                 style={bigGreenButtonStyle}
               >
-                START NESTE
+                {startedCount === 0 ? "Start renn" : "Manuell start"}
               </button>
 
               <button
                 onClick={() => withActionLock(skipSlot)}
                 style={bigButtonStyle}
-                disabled={actionLock || !nextToStart || mode === "manual"}
+                disabled={actionLock || !nextToStart || startedCount >= 1}
               >
                 Hopp over 1 min
               </button>
@@ -1170,26 +1081,6 @@ export default function App() {
           </div>
 
           <div style={{ ...cardStyle, marginBottom: 12 }}>
-            <div style={{ marginBottom: 8 }}>
-              <label style={{ display: "block", marginBottom: 6 }}>
-                <input
-                  type="radio"
-                  checked={mode === "fixed-auto"}
-                  onChange={() => setMode("fixed-auto")}
-                />{" "}
-                Fast 1 min auto
-              </label>
-
-              <label style={{ display: "block" }}>
-                <input
-                  type="radio"
-                  checked={mode === "manual"}
-                  onChange={() => setMode("manual")}
-                />{" "}
-                Manuell start
-              </label>
-            </div>
-
             <div style={{ marginBottom: 8 }}>
               <label style={labelStyle}>Maks aktive</label>
               <input
@@ -1212,35 +1103,6 @@ export default function App() {
               />{" "}
               Tillat override
             </label>
-          </div>
-
-          <div style={{ ...cardStyle, marginBottom: 12 }}>
-            <h3 style={{ marginTop: 0 }}>Manuell registrering</h3>
-            <div style={{ display: "grid", gap: 8 }}>
-              <input
-                placeholder="Startnr"
-                value={manualStartNr}
-                onChange={(e) => setManualStartNr(e.target.value)}
-                style={inputStyle}
-              />
-              <select
-                value={manualType}
-                onChange={(e) => setManualType(e.target.value)}
-                style={selectStyle}
-              >
-                <option value="lap1">R1</option>
-                <option value="finish">Mål</option>
-              </select>
-              <input
-                placeholder="Tid (sek / mm:ss / h:mm:ss)"
-                value={manualTime}
-                onChange={(e) => setManualTime(e.target.value)}
-                style={inputStyle}
-              />
-              <button onClick={submitManualEntry} style={smallButtonStyle}>
-                Lagre manuelt
-              </button>
-            </div>
           </div>
 
           <h3>Aktive i løypa</h3>
@@ -1376,10 +1238,37 @@ export default function App() {
                         fontSize: 14,
                       }}
                     >
-                      <strong>
+                      <div style={{ fontWeight: 700, marginBottom: 4 }}>
                         #{r.p.startNr} {r.p.name}
-                      </strong>{" "}
-                      | Diff {r.idealDiffSec != null ? `${r.idealDiffSec}s` : "-"}
+                      </div>
+
+                      <div style={{ fontSize: 12, color: colors.textMuted, marginBottom: 6 }}>
+                        Start {fmtMs(r.p.startOffsetMs)} | R1 {fmtMs(r.p.lap1OffsetMs)} | Mål {fmtMs(r.p.finishOffsetMs)} | Diff{" "}
+                        {r.idealDiffSec != null ? `${r.idealDiffSec}s` : "-"}
+                      </div>
+
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <button
+                          onClick={() => setStartManual(r.p.startNr)}
+                          style={compactManualButtonStyle}
+                        >
+                          Start manuelt
+                        </button>
+
+                        <button
+                          onClick={() => setLap1Manual(r.p.startNr)}
+                          style={compactManualButtonStyle}
+                        >
+                          R1 manuelt
+                        </button>
+
+                        <button
+                          onClick={() => setFinishManual(r.p.startNr)}
+                          style={compactManualButtonStyle}
+                        >
+                          Mål manuelt
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
