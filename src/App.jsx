@@ -4,7 +4,7 @@ import { makeRandomTestParticipants } from "./Testdata";
 const INTERVAL = 60;
 const CHILD_LIMIT_DEFAULT = 13;
 const MAX_ACTIVE_DEFAULT = 8;
-const STORAGE_KEY = "paskeskirenn_local_v8";
+const STORAGE_KEY = "paskeskirenn_local_v9";
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -104,18 +104,43 @@ function getNextAvailableStartNr(participants) {
 }
 
 function getInitialMode(savedMode) {
-  if (savedMode === "fixed") return "fixed-manual";
   if (savedMode === "manual") return "manual";
-  if (savedMode === "fixed-auto") return "fixed-auto";
-  return "fixed-manual";
+  return "fixed-auto";
 }
+
+function getNextWholeMinuteOffset(currentOffsetMs) {
+  const minuteMs = INTERVAL * 1000;
+  if (currentOffsetMs <= 0) return minuteMs;
+  return Math.ceil(currentOffsetMs / minuteMs) * minuteMs;
+}
+
+const colors = {
+  pageBg: "#111827",
+  cardBg: "#1f2937",
+  cardBgAlt: "#243042",
+  border: "#4b5563",
+  text: "#f9fafb",
+  textMuted: "#d1d5db",
+  inputBg: "#0f172a",
+  inputBorder: "#6b7280",
+  greenBg: "#166534",
+  greenBorder: "#22c55e",
+  grayBg: "#374151",
+  grayBorder: "#6b7280",
+  redBg: "#991b1b",
+  redBorder: "#ef4444",
+  childBg: "#7c2d12",
+  openBg: "#1d4ed8",
+};
 
 const pageStyle = {
   padding: 16,
   maxWidth: 760,
   margin: "0 auto",
   fontFamily: "Arial, sans-serif",
-  color: "#f5f5f5",
+  color: colors.text,
+  background: colors.pageBg,
+  minHeight: "100vh",
 };
 
 const clockBoxStyle = {
@@ -123,19 +148,48 @@ const clockBoxStyle = {
   fontWeight: 700,
   marginBottom: 16,
   padding: 16,
-  border: "2px solid #777",
+  border: `2px solid ${colors.border}`,
   borderRadius: 12,
   textAlign: "center",
-  background: "#1f1f1f",
-  color: "#ffffff",
+  background: "#0b1220",
+  color: colors.text,
 };
 
 const cardStyle = {
-  border: "1px solid #555",
+  border: `1px solid ${colors.border}`,
   borderRadius: 12,
   padding: 12,
-  background: "#2b2b2b",
-  color: "#f5f5f5",
+  background: colors.cardBg,
+  color: colors.text,
+};
+
+const labelStyle = {
+  display: "block",
+  fontSize: 14,
+  marginBottom: 6,
+  color: colors.textMuted,
+};
+
+const inputStyle = {
+  width: "100%",
+  padding: 12,
+  fontSize: 16,
+  borderRadius: 10,
+  border: `1px solid ${colors.inputBorder}`,
+  background: colors.inputBg,
+  color: colors.text,
+  boxSizing: "border-box",
+};
+
+const selectStyle = {
+  width: "100%",
+  padding: 12,
+  fontSize: 16,
+  borderRadius: 10,
+  border: `1px solid ${colors.inputBorder}`,
+  background: colors.inputBg,
+  color: colors.text,
+  boxSizing: "border-box",
 };
 
 const bigButtonStyle = {
@@ -143,9 +197,9 @@ const bigButtonStyle = {
   fontSize: 20,
   fontWeight: 700,
   borderRadius: 12,
-  border: "1px solid #666",
-  background: "#3a3a3a",
-  color: "#ffffff",
+  border: `1px solid ${colors.grayBorder}`,
+  background: colors.grayBg,
+  color: colors.text,
 };
 
 const bigGreenButtonStyle = {
@@ -153,27 +207,27 @@ const bigGreenButtonStyle = {
   fontSize: 22,
   fontWeight: 700,
   borderRadius: 12,
-  border: "1px solid #2f6",
-  background: "#1f5f2a",
-  color: "#ffffff",
+  border: `1px solid ${colors.greenBorder}`,
+  background: colors.greenBg,
+  color: colors.text,
 };
 
 const smallButtonStyle = {
   padding: "10px 12px",
   fontSize: 15,
   borderRadius: 10,
-  border: "1px solid #666",
-  background: "#3a3a3a",
-  color: "#ffffff",
+  border: `1px solid ${colors.grayBorder}`,
+  background: colors.grayBg,
+  color: colors.text,
 };
 
 const dangerButtonStyle = {
   padding: "12px 14px",
   fontSize: 16,
   borderRadius: 10,
-  border: "1px solid #a33",
-  background: "#a93232",
-  color: "#ffffff",
+  border: `1px solid ${colors.redBorder}`,
+  background: colors.redBg,
+  color: colors.text,
 };
 
 const compactActionButtonStyle = {
@@ -181,9 +235,9 @@ const compactActionButtonStyle = {
   fontSize: 14,
   fontWeight: 700,
   borderRadius: 8,
-  border: "1px solid #666",
-  background: "#3a3a3a",
-  color: "#fff",
+  border: `1px solid ${colors.grayBorder}`,
+  background: colors.grayBg,
+  color: colors.text,
   minWidth: 58,
 };
 
@@ -192,9 +246,9 @@ const compactGoalButtonStyle = {
   fontSize: 14,
   fontWeight: 700,
   borderRadius: 8,
-  border: "1px solid #2f6",
-  background: "#1f5f2a",
-  color: "#fff",
+  border: `1px solid ${colors.greenBorder}`,
+  background: colors.greenBg,
+  color: colors.text,
   minWidth: 58,
 };
 
@@ -202,9 +256,9 @@ const compactManualButtonStyle = {
   padding: "6px 8px",
   fontSize: 12,
   borderRadius: 8,
-  border: "1px solid #666",
-  background: "#3a3a3a",
-  color: "#fff",
+  border: `1px solid ${colors.grayBorder}`,
+  background: colors.grayBg,
+  color: colors.text,
 };
 
 const tabButtonStyle = (active) => ({
@@ -212,9 +266,11 @@ const tabButtonStyle = (active) => ({
   fontSize: 15,
   fontWeight: active ? 700 : 500,
   borderRadius: 10,
-  border: active ? "1px solid #2f6" : "1px solid #666",
-  background: active ? "#1f5f2a" : "#3a3a3a",
-  color: "#fff",
+  border: active
+    ? `1px solid ${colors.greenBorder}`
+    : `1px solid ${colors.grayBorder}`,
+  background: active ? colors.greenBg : colors.grayBg,
+  color: colors.text,
 });
 
 const pillStyle = (kind) => ({
@@ -223,17 +279,17 @@ const pillStyle = (kind) => ({
   fontSize: 12,
   borderRadius: 999,
   marginLeft: 8,
-  background: kind === "child" ? "#5a3d0a" : "#1d3b5a",
-  color: "#fff",
-  border: "1px solid #666",
+  background: kind === "child" ? colors.childBg : colors.openBg,
+  color: colors.text,
+  border: `1px solid ${colors.border}`,
 });
 
 const mutedCardStyle = {
-  border: "1px dashed #666",
+  border: `1px dashed ${colors.border}`,
   borderRadius: 12,
   padding: 12,
-  background: "#262626",
-  color: "#d9d9d9",
+  background: colors.cardBgAlt,
+  color: colors.textMuted,
   fontStyle: "italic",
 };
 
@@ -268,7 +324,6 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
 
   const startNrRef = useRef(null);
-  const nameRef = useRef(null);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 300);
@@ -357,6 +412,14 @@ export default function App() {
   const nextToStart = useMemo(() => {
     return participants.find((p) => p.startOffsetMs == null) || null;
   }, [participants]);
+
+  const nextAutoSlotOffsetMs = useMemo(() => {
+    if (mode !== "fixed-auto") return null;
+    if (t0 == null) return nextSlotIndex * INTERVAL * 1000;
+    const base = getNextWholeMinuteOffset(raceOffsetMs);
+    const skipped = nextSlotIndex * INTERVAL * 1000;
+    return Math.max(base, skipped);
+  }, [mode, t0, raceOffsetMs, nextSlotIndex]);
 
   function getSlotNumber(p) {
     if (p.startOffsetMs == null) return null;
@@ -472,10 +535,15 @@ export default function App() {
       setTFinish(null);
     }
 
-    const startOffsetMs =
-      mode === "manual"
-        ? Math.round((nowMs - actualT0) / 1000) * 1000
-        : nextSlotIndex * INTERVAL * 1000;
+    let startOffsetMs;
+    if (mode === "manual") {
+      startOffsetMs = Math.round((nowMs - actualT0) / 1000) * 1000;
+    } else {
+      const currentOffsetMs = Math.max(0, nowMs - actualT0);
+      const baseAutoSlot = getNextWholeMinuteOffset(currentOffsetMs);
+      const skippedAutoSlots = nextSlotIndex * INTERVAL * 1000;
+      startOffsetMs = Math.max(baseAutoSlot, skippedAutoSlots);
+    }
 
     setParticipants((old) =>
       old.map((p) =>
@@ -492,7 +560,9 @@ export default function App() {
       },
     ]);
 
-    setNextSlotIndex((s) => s + 1);
+    if (mode === "fixed-auto") {
+      setNextSlotIndex((s) => s + 1);
+    }
   }
 
   useEffect(() => {
@@ -501,13 +571,14 @@ export default function App() {
     if (t0 == null) return;
     if (!nextToStart) return;
     if (!allowOverride && activeCount >= maxActive) return;
-
-    const nextOffsetMs = nextSlotIndex * INTERVAL * 1000;
-    if (raceOffsetMs < nextOffsetMs) return;
+    if (nextAutoSlotOffsetMs == null) return;
+    if (raceOffsetMs < nextAutoSlotOffsetMs) return;
 
     setParticipants((old) =>
       old.map((p) =>
-        p.startNr === nextToStart.startNr ? { ...p, startOffsetMs: nextOffsetMs } : p
+        p.startNr === nextToStart.startNr
+          ? { ...p, startOffsetMs: nextAutoSlotOffsetMs }
+          : p
       )
     );
 
@@ -527,6 +598,7 @@ export default function App() {
     t0,
     nextToStart,
     nextSlotIndex,
+    nextAutoSlotOffsetMs,
     raceOffsetMs,
     allowOverride,
     activeCount,
@@ -535,7 +607,7 @@ export default function App() {
 
   function skipSlot() {
     if (!raceStarted || !nextToStart) return;
-
+    if (mode !== "fixed-auto") return;
     setHistory((h) => [...h, { type: "skip", prevSlotIndex: nextSlotIndex }]);
     setNextSlotIndex((s) => s + 1);
   }
@@ -724,7 +796,7 @@ export default function App() {
     setTFinish(null);
     setNextSlotIndex(0);
     setHistory([]);
-    setMode("fixed-manual");
+    setMode("fixed-auto");
     setAllowOverride(false);
     setView("registration");
     setShowFinished(false);
@@ -748,7 +820,7 @@ export default function App() {
     setTFinish(null);
     setNextSlotIndex(0);
     setHistory([]);
-    setMode("fixed-manual");
+    setMode("fixed-auto");
     setMaxActive(MAX_ACTIVE_DEFAULT);
     setAllowOverride(false);
     setChildLimit(CHILD_LIMIT_DEFAULT);
@@ -896,27 +968,47 @@ export default function App() {
         <>
           <h2>Registrering</h2>
 
-          <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
-            <input
-              ref={startNrRef}
-              placeholder="Startnr"
-              value={newNr}
-              onChange={(e) => setNewNr(e.target.value)}
-              style={{ padding: 12, fontSize: 16 }}
-            />
-            <input
-              ref={nameRef}
-              placeholder="Navn"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              style={{ padding: 12, fontSize: 16 }}
-            />
-            <input
-              placeholder="Alder (valgfritt)"
-              value={newAge}
-              onChange={(e) => setNewAge(e.target.value)}
-              style={{ padding: 12, fontSize: 16 }}
-            />
+          <div
+            style={{
+              ...cardStyle,
+              marginBottom: 12,
+              fontSize: 14,
+              lineHeight: 1.4,
+              color: colors.textMuted,
+            }}
+          >
+            Denne appen brukes til idealtidsrenn på bane. Målet er å gå i samme tempo på første og andre runde.
+          </div>
+
+          <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
+            <div>
+              <label style={labelStyle}>Startnummer</label>
+              <input
+                ref={startNrRef}
+                value={newNr}
+                onChange={(e) => setNewNr(e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label style={labelStyle}>Navn</label>
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+
+            <div>
+              <label style={labelStyle}>Alder (valgfritt)</label>
+              <input
+                value={newAge}
+                onChange={(e) => setNewAge(e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+
             <button onClick={addParticipant} style={bigButtonStyle}>
               Legg til deltaker
             </button>
@@ -935,22 +1027,19 @@ export default function App() {
           </div>
 
           <div style={{ marginBottom: 16 }}>
-            <label>
-              Barn under{" "}
-              <input
-                type="number"
-                value={childLimit}
-                onChange={(e) =>
-                  setChildLimit(
-                    e.target.value === ""
-                      ? CHILD_LIMIT_DEFAULT
-                      : Number(e.target.value)
-                  )
-                }
-                style={{ width: 60, padding: 6 }}
-              />{" "}
-              år
-            </label>
+            <label style={labelStyle}>Barn under</label>
+            <input
+              type="number"
+              value={childLimit}
+              onChange={(e) =>
+                setChildLimit(
+                  e.target.value === ""
+                    ? CHILD_LIMIT_DEFAULT
+                    : Number(e.target.value)
+                )
+              }
+              style={{ ...inputStyle, width: 90 }}
+            />
           </div>
 
           <h3>Deltakere</h3>
@@ -981,10 +1070,10 @@ export default function App() {
                               {isChild(p) ? "Barn" : "Åpen klasse"}
                             </span>
                           </div>
-                          <div style={{ fontSize: 14, opacity: 0.8 }}>
+                          <div style={{ fontSize: 14, color: colors.textMuted }}>
                             {p.age != null ? `${p.age} år` : "Alder ikke fylt inn"}
                           </div>
-                          <div style={{ fontSize: 13, marginTop: 6, opacity: 0.9 }}>
+                          <div style={{ fontSize: 13, marginTop: 6, color: colors.textMuted }}>
                             Start: {p.startOffsetMs != null ? fmtMs(p.startOffsetMs) : "-"} | Diff:{" "}
                             {t.idealDiffSec != null ? `${t.idealDiffSec}s` : "-"}
                           </div>
@@ -1041,10 +1130,12 @@ export default function App() {
             </div>
 
             <div style={{ marginBottom: 8 }}>
-              <strong>Neste startslot:</strong>{" "}
+              <strong>Neste start:</strong>{" "}
               {mode === "manual"
                 ? "Manuell"
-                : `S${nextSlotIndex + 1} (${fmtMs(nextSlotIndex * INTERVAL * 1000)})`}
+                : t0 == null
+                ? `S1 (${fmtMs(INTERVAL * 1000)})`
+                : `${fmtMs(nextAutoSlotOffsetMs)}`}
             </div>
 
             <div style={{ marginBottom: 8 }}>
@@ -1083,15 +1174,6 @@ export default function App() {
               <label style={{ display: "block", marginBottom: 6 }}>
                 <input
                   type="radio"
-                  checked={mode === "fixed-manual"}
-                  onChange={() => setMode("fixed-manual")}
-                />{" "}
-                Fast 1 min manuelt
-              </label>
-
-              <label style={{ display: "block", marginBottom: 6 }}>
-                <input
-                  type="radio"
                   checked={mode === "fixed-auto"}
                   onChange={() => setMode("fixed-auto")}
                 />{" "}
@@ -1109,19 +1191,17 @@ export default function App() {
             </div>
 
             <div style={{ marginBottom: 8 }}>
-              <label>
-                Maks aktive{" "}
-                <input
-                  type="number"
-                  value={maxActive}
-                  onChange={(e) =>
-                    setMaxActive(
-                      Math.max(1, Number(e.target.value) || MAX_ACTIVE_DEFAULT)
-                    )
-                  }
-                  style={{ width: 60, padding: 6 }}
-                />
-              </label>
+              <label style={labelStyle}>Maks aktive</label>
+              <input
+                type="number"
+                value={maxActive}
+                onChange={(e) =>
+                  setMaxActive(
+                    Math.max(1, Number(e.target.value) || MAX_ACTIVE_DEFAULT)
+                  )
+                }
+                style={{ ...inputStyle, width: 90 }}
+              />
             </div>
 
             <label>
@@ -1141,12 +1221,12 @@ export default function App() {
                 placeholder="Startnr"
                 value={manualStartNr}
                 onChange={(e) => setManualStartNr(e.target.value)}
-                style={{ padding: 10, fontSize: 15 }}
+                style={inputStyle}
               />
               <select
                 value={manualType}
                 onChange={(e) => setManualType(e.target.value)}
-                style={{ padding: 10, fontSize: 15 }}
+                style={selectStyle}
               >
                 <option value="lap1">R1</option>
                 <option value="finish">Mål</option>
@@ -1155,7 +1235,7 @@ export default function App() {
                 placeholder="Tid (sek / mm:ss / h:mm:ss)"
                 value={manualTime}
                 onChange={(e) => setManualTime(e.target.value)}
-                style={{ padding: 10, fontSize: 15 }}
+                style={inputStyle}
               />
               <button onClick={submitManualEntry} style={smallButtonStyle}>
                 Lagre manuelt
@@ -1180,11 +1260,11 @@ export default function App() {
                   <div
                     key={p.startNr}
                     style={{
-                      border: "1px solid #555",
+                      border: `1px solid ${colors.border}`,
                       borderRadius: 8,
                       padding: 8,
-                      background: "#2b2b2b",
-                      color: "#f5f5f5",
+                      background: colors.cardBg,
+                      color: colors.text,
                     }}
                   >
                     <div
@@ -1209,7 +1289,7 @@ export default function App() {
                           #{p.startNr} {p.name}
                         </div>
 
-                        <div style={{ fontSize: 12, opacity: 0.9 }}>
+                        <div style={{ fontSize: 12, color: colors.textMuted }}>
                           {formatStartLabel(p)} | R1 {fmtMs(p.lap1OffsetMs)} | Mål {fmtMs(p.finishOffsetMs)}
                         </div>
                       </div>
@@ -1288,11 +1368,11 @@ export default function App() {
                     <div
                       key={r.p.startNr}
                       style={{
-                        border: "1px solid #555",
+                        border: `1px solid ${colors.border}`,
                         borderRadius: 8,
                         padding: 8,
-                        background: "#2b2b2b",
-                        color: "#f5f5f5",
+                        background: colors.cardBg,
+                        color: colors.text,
                         fontSize: 14,
                       }}
                     >
@@ -1331,11 +1411,11 @@ export default function App() {
                 <div
                   key={r.p.startNr}
                   style={{
-                    border: "1px solid #555",
+                    border: `1px solid ${colors.border}`,
                     borderRadius: 8,
                     padding: 8,
-                    background: "#2b2b2b",
-                    color: "#f5f5f5",
+                    background: colors.cardBg,
+                    color: colors.text,
                     fontSize: 14,
                   }}
                 >
@@ -1358,11 +1438,11 @@ export default function App() {
                 <div
                   key={r.p.startNr}
                   style={{
-                    border: "1px solid #555",
+                    border: `1px solid ${colors.border}`,
                     borderRadius: 8,
                     padding: 8,
-                    background: "#2b2b2b",
-                    color: "#f5f5f5",
+                    background: colors.cardBg,
+                    color: colors.text,
                     fontSize: 14,
                   }}
                 >
