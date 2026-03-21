@@ -4,7 +4,7 @@ import { makeRandomTestParticipants } from "./Testdata";
 const INTERVAL = 60;
 const CHILD_LIMIT_DEFAULT = 13;
 const MAX_ACTIVE_DEFAULT = 8;
-const STORAGE_KEY = "paskeskirenn_local_v12";
+const STORAGE_KEY = "paskeskirenn_local_v13";
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -120,6 +120,7 @@ const colors = {
   redBorder: "#ef4444",
   childBg: "#7c2d12",
   openBg: "#1d4ed8",
+  infoBg: "#172554",
 };
 
 const pageStyle = {
@@ -293,7 +294,6 @@ export default function App() {
 
   const [showFinished, setShowFinished] = useState(false);
   const [actionLock, setActionLock] = useState(false);
-
   const [now, setNow] = useState(Date.now());
 
   const startNrRef = useRef(null);
@@ -392,6 +392,33 @@ export default function App() {
     if (startedCount === 0) return 0;
     return nextSlotIndex * INTERVAL * 1000;
   }, [startedCount, nextSlotIndex]);
+
+  const lastActionText = useMemo(() => {
+    if (history.length === 0) return "Ingen registreringer ennå.";
+
+    const last = history[history.length - 1];
+    const runner = participants.find((p) => p.startNr === last.startNr);
+
+    if (last.type === "skip") {
+      return "Sist registrert: hoppet over 1 min.";
+    }
+
+    if (!runner) {
+      return "Sist registrert: oppdatert.";
+    }
+
+    if (last.type === "start") {
+      return `Sist registrert: #${runner.startNr} ${runner.name} start`;
+    }
+    if (last.type === "lap1" || last.type === "lap1_manual") {
+      return `Sist registrert: #${runner.startNr} ${runner.name} R1`;
+    }
+    if (last.type === "finish" || last.type === "finish_manual") {
+      return `Sist registrert: #${runner.startNr} ${runner.name} mål`;
+    }
+
+    return "Sist registrert: oppdatert.";
+  }, [history, participants]);
 
   function getSlotNumber(p) {
     if (p.startOffsetMs == null) return null;
@@ -896,6 +923,18 @@ export default function App() {
             Denne appen brukes til idealtidsrenn på bane. Målet er å gå i samme tempo på første og andre runde.
           </div>
 
+          <div
+            style={{
+              ...cardStyle,
+              marginBottom: 12,
+              fontSize: 13,
+              color: colors.textMuted,
+              background: colors.infoBg,
+            }}
+          >
+            Data lagres lokalt på denne enheten.
+          </div>
+
           <div style={{ display: "grid", gap: 10, marginBottom: 12 }}>
             <div>
               <label style={labelStyle}>Startnummer</label>
@@ -1051,6 +1090,19 @@ export default function App() {
 
             <div style={{ marginBottom: 8 }}>
               <strong>Aktive:</strong> {activeCount} / {maxActive}
+            </div>
+
+            <div
+              style={{
+                marginBottom: 8,
+                padding: 8,
+                borderRadius: 8,
+                background: colors.infoBg,
+                color: colors.textMuted,
+                fontSize: 13,
+              }}
+            >
+              {lastActionText}
             </div>
 
             <div style={{ display: "grid", gap: 8 }}>
